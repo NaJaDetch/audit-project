@@ -892,10 +892,26 @@ const METHODS = ['MUS 95%', 'MUS 90%', 'Random', 'Analytical'];
 const SUGGEST = {'สูง':'MUS 95%', 'กลาง':'MUS 90% หรือ Random', 'ต่ำ':'Analytical'};
 const BENCH = [['REV', 'รายได้ (รวมรายได้)'], ['PBT', 'กำไร (ขาดทุน) ก่อนภาษีเงินได้'], ['TA', 'สินทรัพย์รวม'], ['TE', 'ส่วนของผู้ถือหุ้น']];
 // % เริ่มต้นเมื่อผู้ใช้เลือก Benchmark (แก้ได้) · TSA 320 ย่อหน้า A8 ยกตัวอย่างเฉพาะกำไรก่อนภาษี 5% และรายได้รวม 1% · สินทรัพย์รวมและส่วนของผู้ถือหุ้นมาตรฐานไม่กำหนดตัวเลข เป็นแนวปฏิบัติทั่วไป
+// เหตุผลมาตรฐานในการเลือก Benchmark อิงปัจจัยใน TSA 320 ย่อหน้า A4 (องค์ประกอบของงบการเงิน · รายการที่ผู้ใช้งบให้ความสนใจ · ลักษณะกิจการ วงจรชีวิตและอุตสาหกรรม · โครงสร้างผู้ถือหุ้นและแหล่งเงินทุน · ความผันผวนของเกณฑ์)
+const BENCH_REASONS = {
+ PBT:[['pbt-profit', 'กิจการแสวงหากำไร ผู้ใช้งบการเงินให้ความสนใจผลกำไรเป็นหลัก (TSA 320 ย่อหน้า A4 รายการที่ผู้ใช้งบให้ความสนใจ · A8)'],
+  ['pbt-stable', 'กำไรก่อนภาษีมีความสม่ำเสมอ ไม่ผันผวนมากเมื่อเทียบกับปีก่อน จึงเหมาะเป็นเกณฑ์ (TSA 320 ย่อหน้า A4 ความผันผวนของเกณฑ์)']],
+ REV:[['rev-volatile', 'กำไรก่อนภาษีผันผวน ต่ำผิดปกติ ใกล้จุดคุ้มทุนหรือขาดทุน จึงใช้รายได้ซึ่งมีความสม่ำเสมอกว่า (TSA 320 ย่อหน้า A4 ความผันผวนของเกณฑ์)'],
+  ['rev-growth', 'กิจการอยู่ในช่วงเริ่มต้นหรือขยายตัว ผู้ใช้งบให้ความสนใจยอดขายและส่วนแบ่งตลาด (TSA 320 ย่อหน้า A4 ลักษณะกิจการและวงจรชีวิต)'],
+  ['rev-npo', 'กิจการไม่แสวงหากำไร ผู้ใช้งบให้ความสนใจขนาดของรายได้หรือกิจกรรม (TSA 320 ย่อหน้า A8)']],
+ TA:[['ta-asset', 'กิจการถือสินทรัพย์เป็นหลัก เช่น ลงทุนหรืออสังหาริมทรัพย์ ผู้ใช้งบให้ความสนใจมูลค่าสินทรัพย์ (TSA 320 ย่อหน้า A4 ลักษณะกิจการและอุตสาหกรรม)'],
+  ['ta-lender', 'ผู้ใช้งบหลักคือเจ้าหนี้หรือสถาบันการเงินที่ให้ความสนใจสินทรัพย์ (TSA 320 ย่อหน้า A4 แหล่งเงินทุน)'],
+  ['ta-volatile', 'กำไรก่อนภาษีผันผวนหรือขาดทุน จึงใช้สินทรัพย์รวมซึ่งมีความสม่ำเสมอกว่า (TSA 320 ย่อหน้า A4 ความผันผวนของเกณฑ์)']],
+ TE:[['te-owner', 'กิจการได้รับเงินทุนจากผู้ถือหุ้นเป็นหลัก ผู้ใช้งบให้ความสนใจส่วนของผู้ถือหุ้น (TSA 320 ย่อหน้า A4 โครงสร้างผู้ถือหุ้นและแหล่งเงินทุน)'],
+  ['te-holding', 'กิจการลงทุนหรือโฮลดิ้ง ผู้ใช้งบให้ความสนใจมูลค่าส่วนของเจ้าของ (TSA 320 ย่อหน้า A4 ลักษณะกิจการ)'],
+  ['te-volatile', 'กำไรก่อนภาษีผันผวนหรือขาดทุน จึงใช้ส่วนของผู้ถือหุ้นซึ่งมีความสม่ำเสมอกว่า (TSA 320 ย่อหน้า A4 ความผันผวนของเกณฑ์)']]};
+const OTHER_REASON = ['other', 'อื่น ๆ (ระบุในคำอธิบายเพิ่มเติม)'];
+const reasonText = P => { const r = [...(BENCH_REASONS[P.bench] || []), OTHER_REASON].find(x => x[0] === P.reasonKey); return r && r[0] !== 'other' ? r[1] : ''; };
+const reasonFull = P => [reasonText(P), String(P.reason || '').trim()].filter(Boolean).join(' · ');
 const BENCH_PCT = {PBT:{pct:'5', src:'TSA 320 ย่อหน้า A8 (ตัวอย่างสำหรับกิจการแสวงหากำไร)', std:true}, REV:{pct:'1', src:'TSA 320 ย่อหน้า A8 (ตัวอย่างให้ไว้สำหรับกิจการไม่แสวงหากำไร)', std:true},
  TA:{pct:'1', src:'แนวปฏิบัติทั่วไป ไม่ได้มาจากมาตรฐาน', std:false}, TE:{pct:'2', src:'แนวปฏิบัติทั่วไป ไม่ได้มาจากมาตรฐาน', std:false}};
 function planState() {
- const d = {bench:'', pct:'', pmPct:75, cttPct:5, reason:'', saved:null, sig:{}, romm:{}};
+ const d = {bench:'', pct:'', pmPct:75, cttPct:5, reason:'', reasonKey:'', saved:null, sig:{}, romm:{}};
  if (!S.plan || typeof S.plan !== 'object') S.plan = {}; for (const k in d) if (S.plan[k] === undefined) S.plan[k] = d[k]; // เติมค่าเริ่มในวัตถุเดิม ไม่สร้างใหม่
  return S.plan;
 }
@@ -907,7 +923,8 @@ function matCalc() {
  const omc = base != null && base > 0 && pct != null && pct > 0 ? pc(Math.round(base * 100), pct) : null, om = omc != null ? omc / 100 : null;
  return {base, pct, om, pm: omc != null ? pc(omc, num(P.pmPct)) / 100 : null, ctt: omc != null ? pc(omc, num(P.cttPct)) / 100 : null};
 }
-const matSnap = () => { const P = planState(); return JSON.stringify([P.bench, String(P.pct), String(P.pmPct), String(P.cttPct), P.reason.trim()]); };
+// matSnap: ถ้าไม่มี reasonKey ใช้รูปแบบเดิม เพื่อรองรับงานที่บันทึกก่อนมี Drop Down
+const matSnap = () => { const P = planState(); return JSON.stringify(P.reasonKey ? [P.bench, String(P.pct), String(P.pmPct), String(P.cttPct), P.reasonKey, P.reason.trim()] : [P.bench, String(P.pct), String(P.pmPct), String(P.cttPct), P.reason.trim()]); };
 function scopeRows() {
  const m = matCalc();
  return LINES.filter(l => l.g !== 'POOL' && (C.parts[l.k].acc.length || C.parts[l.k].direct.length || C.parts[l.k].pool.length)).map(l => {
@@ -944,7 +961,8 @@ function rPlan() {
  ${P.bench && m.base <= 0 ? '<div class="msg e">Benchmark ที่เลือกเป็นศูนย์หรือติดลบ คำนวณ OM ไม่ได้ ควรเลือก Benchmark อื่น</div>' : ''}
  <table class="t" style="max-width:520px"><tr><td>Benchmark ที่เลือก</td><td class="n">${P.bench ? fmt(m.base) : '—'}</td></tr><tr><td><b>Overall Materiality (OM)</b></td><td class="n"><b id="vOM">${m.om != null ? fmt(m.om) : '—'}</b></td></tr>
  <tr><td><b>Performance Materiality (PM)</b></td><td class="n"><b id="vPM">${m.pm != null ? fmt(m.pm) : '—'}</b></td></tr><tr><td><b>Clearly Trivial Threshold (CTT)</b></td><td class="n"><b id="vCTT">${m.ctt != null ? fmt(m.ctt) : '—'}</b></td></tr></table>
- <label class="f" style="margin-top:8px">เหตุผลที่เลือก Benchmark และ % (บังคับกรอกก่อนบันทึก)<textarea id="pReason" rows="2">${esc(P.reason)}</textarea></label>
+ <label class="f" style="margin-top:8px">เหตุผลที่เลือก Benchmark (บังคับเลือกก่อนบันทึก)<select id="pReasonKey" ${P.bench ? '' : 'disabled'}><option value="">${P.bench ? '— เลือกเหตุผล —' : 'เลือก Benchmark ก่อน'}</option>${[...(BENCH_REASONS[P.bench] || []), ...(P.bench ? [OTHER_REASON] : [])].map(([k, t]) => `<option value="${k}" ${P.reasonKey === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+ <label class="f" style="margin-top:8px">คำอธิบายเพิ่มเติม เช่น เหตุผลของ % ที่ใช้${P.reasonKey === 'other' ? ' (บังคับ เพราะเลือก อื่น ๆ)' : ''}<textarea id="pReason" rows="2">${esc(P.reason)}</textarea></label>
  <div id="pErr"></div><p class="toolbar"><button class="btn pri" id="pSaveMat">บันทึก Materiality</button>${P.saved ? `<span class="${savedOk ? 'ok' : 'bad'}">${savedOk ? '✓ บันทึกแล้ว ' + esc(new Date(P.saved.at).toLocaleString('th-TH')) : '✗ ค่าเปลี่ยนหลังบันทึก ต้องบันทึกใหม่'}</span>` : '<span class="bad">ยังไม่ได้บันทึก</span>'}</p></div>
  <div class="card"><h2>2. Scoping</h2><p class="muted">ติดธง Significant อัตโนมัติเมื่อยอดสัมบูรณ์ปีปัจจุบันเกิน PM · เปลี่ยนเป็น Significant เองได้เมื่อกรอกเหตุผลเชิงคุณภาพ</p>
  ${m.pm == null ? '<div class="msg w">ยังไม่มี PM — เลือก Benchmark และกรอก % ก่อน</div>' : ''}
@@ -958,11 +976,13 @@ function rPlan() {
  const reRender = () => { const y = window.scrollY; touch(); window.scrollTo(0, y); };
  el.querySelectorAll('input[name=bench]').forEach(i => i.onchange = () => { const prevDef = P.bench && BENCH_PCT[P.bench] ? BENCH_PCT[P.bench].pct : null;
   if (String(P.pct).trim() === '' || String(P.pct) === prevDef || confirm(`เปลี่ยน % เป็นค่าเริ่มต้นของ Benchmark นี้ (${BENCH_PCT[i.value].pct}%) หรือไม่\nกด Cancel เพื่อใช้ % ที่กรอกไว้ (${P.pct}%)`)) P.pct = BENCH_PCT[i.value].pct;
+  if (P.reasonKey && P.reasonKey !== 'other' && !(BENCH_REASONS[i.value] || []).some(x => x[0] === P.reasonKey)) P.reasonKey = '';
   P.bench = i.value; reRender(); });
  [['#pPct', 'pct'], ['#pPm', 'pmPct'], ['#pCtt', 'cttPct']].forEach(([id, k]) => $(id).onchange = e => { P[k] = e.target.value.trim(); reRender(); });
  $('#pReason').onchange = e => { P.reason = e.target.value; reRender(); };
+ $('#pReasonKey').onchange = e => { P.reasonKey = e.target.value; reRender(); };
  $('#pSaveMat').onclick = () => { P.reason = $('#pReason').value; const err = [];
-  if (!P.bench) err.push('ยังไม่เลือก Benchmark'); if (matCalc().om == null) err.push('ยังคำนวณ OM ไม่ได้ (ตรวจ % และ Benchmark)'); if (!P.reason.trim()) err.push('ยังไม่กรอกเหตุผลที่เลือก Benchmark');
+  if (!P.bench) err.push('ยังไม่เลือก Benchmark'); if (matCalc().om == null) err.push('ยังคำนวณ OM ไม่ได้ (ตรวจ % และ Benchmark)'); if (!P.reasonKey) err.push('ยังไม่เลือกเหตุผลที่เลือก Benchmark'); else if (P.reasonKey === 'other' && !P.reason.trim()) err.push('เลือก อื่น ๆ ต้องกรอกคำอธิบายเพิ่มเติม');
   if (num(P.pmPct) <= 0 || num(P.pmPct) > 100 || num(P.cttPct) <= 0 || num(P.cttPct) > 100) err.push('% ของ PM และ CTT ต้องอยู่ระหว่าง 0–100');
   if (err.length) { $('#pErr').innerHTML = `<div class="msg e">บันทึกไม่ได้: ${err.join(' · ')}</div>`; return; }
   const c = matCalc(); P.saved = {at:new Date().toISOString(), snap:matSnap(), om:c.om, pm:c.pm, ctt:c.ctt}; reRender(); };
@@ -977,7 +997,7 @@ function planSummaryHTML() {
  return `<h2>4. สรุปการวางแผน</h2>
  <table class="st" style="max-width:640px"><tr><td>Benchmark</td><td class="n" style="width:auto">${esc(bName)} ${P.bench ? fmt(m.base) : ''}</td></tr><tr><td>OM (${esc(P.pct || '—')}%)</td><td class="n">${m.om != null ? fmt(m.om) : '—'}</td></tr>
  <tr><td>PM (${esc(P.pmPct)}% ของ OM)</td><td class="n">${m.pm != null ? fmt(m.pm) : '—'}</td></tr><tr><td>CTT (${esc(P.cttPct)}% ของ OM)</td><td class="n">${m.ctt != null ? fmt(m.ctt) : '—'}</td></tr></table>
- <p><b>เหตุผล:</b> ${esc(P.reason) || '<span class="bad">ยังไม่กรอก</span>'} · <span class="${savedOk ? 'ok' : 'bad'}">${savedOk ? 'บันทึก Materiality แล้ว' : 'Materiality ยังไม่ได้บันทึกหรือเปลี่ยนหลังบันทึก'}</span></p>
+ <p><b>เหตุผล:</b> ${esc(reasonFull(P)) || '<span class="bad">ยังไม่กรอก</span>'} · <span class="${savedOk ? 'ok' : 'bad'}">${savedOk ? 'บันทึก Materiality แล้ว' : 'Materiality ยังไม่ได้บันทึกหรือเปลี่ยนหลังบันทึก'}</span></p>
  <table class="t"><thead><tr><th>รายการ Significant</th><th class="n">ยอด ${esc(S.years.cur)}</th><th>ที่มา</th>${ASSERTIONS.map(a => `<th>${a[1]}<br><span class="muted">ROMM / วิธีตรวจ</span></th>`).join('')}</tr></thead><tbody>
  ${sig.map(r => `<tr><td>${esc(lbl(r.k))}</td><td class="n">${fmt(r.amt)}</td><td>${r.auto ? 'เกิน PM' : 'เชิงคุณภาพ: ' + esc(r.man.reason)}</td>${ASSERTIONS.map(([a]) => { const c = rommCell(r.k, a); return `<td>${c.romm || '<span class="bad">ยังไม่ประเมิน</span>'}${c.methodShown ? ' / ' + esc(c.methodShown) : ''}${c.rev && c.ok && c.lowered ? `<div class="muted" style="font-size:14px">ลดความเสี่ยงสืบเนื่อง: ${esc(c.x.irReason)}</div>` : ''}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="7" class="muted">ไม่มีรายการ Significant</td></tr>`}</tbody></table>`;
 }
