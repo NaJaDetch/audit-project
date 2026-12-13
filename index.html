@@ -891,6 +891,9 @@ const ASSERTIONS = [['exist', 'มีอยู่จริง / เกิดข�
 const METHODS = ['MUS 95%', 'MUS 90%', 'Random', 'Analytical'];
 const SUGGEST = {'สูง':'MUS 95%', 'กลาง':'MUS 90% หรือ Random', 'ต่ำ':'Analytical'};
 const BENCH = [['REV', 'รายได้ (รวมรายได้)'], ['PBT', 'กำไร (ขาดทุน) ก่อนภาษีเงินได้'], ['TA', 'สินทรัพย์รวม'], ['TE', 'ส่วนของผู้ถือหุ้น']];
+// % เริ่มต้นเมื่อผู้ใช้เลือก Benchmark (แก้ได้) · TSA 320 ย่อหน้า A8 ยกตัวอย่างเฉพาะกำไรก่อนภาษี 5% และรายได้รวม 1% · สินทรัพย์รวมและส่วนของผู้ถือหุ้นมาตรฐานไม่กำหนดตัวเลข เป็นแนวปฏิบัติทั่วไป
+const BENCH_PCT = {PBT:{pct:'5', src:'TSA 320 ย่อหน้า A8 (ตัวอย่างสำหรับกิจการแสวงหากำไร)', std:true}, REV:{pct:'1', src:'TSA 320 ย่อหน้า A8 (ตัวอย่างให้ไว้สำหรับกิจการไม่แสวงหากำไร)', std:true},
+ TA:{pct:'1', src:'แนวปฏิบัติทั่วไป ไม่ได้มาจากมาตรฐาน', std:false}, TE:{pct:'2', src:'แนวปฏิบัติทั่วไป ไม่ได้มาจากมาตรฐาน', std:false}};
 function planState() {
  const d = {bench:'', pct:'', pmPct:75, cttPct:5, reason:'', saved:null, sig:{}, romm:{}};
  if (!S.plan || typeof S.plan !== 'object') S.plan = {}; for (const k in d) if (S.plan[k] === undefined) S.plan[k] = d[k]; // เติมค่าเริ่มในวัตถุเดิม ไม่สร้างใหม่
@@ -925,7 +928,8 @@ function rPlan() {
  const el = $('#t-plan'); if (needTB(el)) return;
  const P = planState(), T = C.T.cur, Tp = S.years.prev ? C.T.prev : null, m = matCalc();
  const savedOk = P.saved && P.saved.snap === matSnap();
- const benchRows = BENCH.map(([k, t]) => `<tr><td><label><input type="radio" name="bench" value="${k}" ${P.bench === k ? 'checked' : ''}> ${t}</label></td><td class="n">${fmt(T[k])}</td>${Tp ? `<td class="n">${fmt(Tp[k])}</td>` : ''}</tr>`).join('');
+ const benchRows = BENCH.map(([k, t]) => `<tr><td><label><input type="radio" name="bench" value="${k}" ${P.bench === k ? 'checked' : ''}> ${t}</label></td><td class="n">${fmt(T[k])}</td>${Tp ? `<td class="n">${fmt(Tp[k])}</td>` : ''}<td class="n">${BENCH_PCT[k].pct}%</td><td class="${BENCH_PCT[k].std ? 'muted' : 'warn'}" style="font-size:15px">${esc(BENCH_PCT[k].src)}</td></tr>`).join('');
+ const bp = P.bench && BENCH_PCT[P.bench], pctNote = bp && String(P.pct) === bp.pct ? `<div class="${bp.std ? 'muted' : 'warn'}" style="font-size:15px">% ที่ใช้เป็นค่าเริ่มต้น: ${esc(bp.src)} · ผู้สอบต้องพิจารณาและแก้ตามดุลยพินิจ</div>` : '';
  const inp = (id, v, w = 90) => `<input id="${id}" value="${esc(v)}" style="width:${w}px;text-align:right;font:inherit;font-size:17px">`;
  const sc = scopeRows(), sig = sc.filter(r => r.sig);
  const rommRows = sig.map(r => ASSERTIONS.map(([a, at], i) => { const c = rommCell(r.k, a);
@@ -934,9 +938,9 @@ function rPlan() {
   <td>${at}</td><td>${sel('ir', c.irRaw)}${c.lowered ? `<div><input data-romm="${esc(r.k)}|${a}|irReason" placeholder="เหตุผลที่ลดจากสูง (บังคับ)" value="${esc(c.x.irReason || '')}" style="font:inherit;font-size:15px;width:210px"></div>${c.ok ? '' : '<div class="bad" style="font-size:15px">ยังไม่กรอกเหตุผล จึงยังใช้ระดับสูง</div>'}` : ''}</td>
   <td>${sel('cr', c.x.cr)}</td><td><b class="${c.romm === 'สูง' ? 'bad' : c.romm === 'กลาง' ? 'warn' : ''}">${c.romm || '—'}</b></td><td class="muted">${c.sug || '—'}</td>
   <td><select data-romm="${esc(r.k)}|${a}|method"><option value="">${c.sug ? 'ตามที่แนะนำ' : '—'}</option>${METHODS.map(x => `<option ${c.method === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td></tr>`; }).join('')).join('');
- el.innerHTML = `<div class="card"><h2>1. Materiality</h2><p class="muted">ยอดจาก TB หลังปรับปรุง (รวม ADJ ที่บันทึกแล้ว) ปี ${esc(S.years.cur)} · ผู้ใช้เลือก Benchmark และกรอก % เอง โปรแกรมไม่เลือกให้</p>
- <table class="t" style="max-width:720px"><tr><th>Benchmark</th><th class="n">${esc(S.years.cur)}</th>${Tp ? `<th class="n">${esc(S.years.prev)} (อ้างอิง)</th>` : ''}</tr>${benchRows}</table>
- <div class="toolbar" style="margin-top:8px">OM = Benchmark × ${inp('pPct', P.pct)} % &nbsp; · &nbsp; PM = OM × ${inp('pPm', P.pmPct)} % &nbsp; · &nbsp; CTT = OM × ${inp('pCtt', P.cttPct)} %</div>
+ el.innerHTML = `<div class="card"><h2>1. Materiality</h2><p class="muted">ยอดจาก TB หลังปรับปรุง (รวม ADJ ที่บันทึกแล้ว) ปี ${esc(S.years.cur)} · ผู้ใช้เลือก Benchmark เอง โปรแกรมไม่เลือกให้ · เมื่อเลือกแล้วแอปเติม % เริ่มต้นให้ แก้ได้</p>
+ <table class="t" style="max-width:720px"><tr><th>Benchmark</th><th class="n">${esc(S.years.cur)}</th>${Tp ? `<th class="n">${esc(S.years.prev)} (อ้างอิง)</th>` : ''}<th class="n">% เริ่มต้น</th><th>ที่มาของ %</th></tr>${benchRows}</table>
+ <div class="toolbar" style="margin-top:8px">OM = Benchmark × ${inp('pPct', P.pct)} % &nbsp; · &nbsp; PM = OM × ${inp('pPm', P.pmPct)} % &nbsp; · &nbsp; CTT = OM × ${inp('pCtt', P.cttPct)} %</div>${pctNote}
  ${P.bench && m.base <= 0 ? '<div class="msg e">Benchmark ที่เลือกเป็นศูนย์หรือติดลบ คำนวณ OM ไม่ได้ ควรเลือก Benchmark อื่น</div>' : ''}
  <table class="t" style="max-width:520px"><tr><td>Benchmark ที่เลือก</td><td class="n">${P.bench ? fmt(m.base) : '—'}</td></tr><tr><td><b>Overall Materiality (OM)</b></td><td class="n"><b id="vOM">${m.om != null ? fmt(m.om) : '—'}</b></td></tr>
  <tr><td><b>Performance Materiality (PM)</b></td><td class="n"><b id="vPM">${m.pm != null ? fmt(m.pm) : '—'}</b></td></tr><tr><td><b>Clearly Trivial Threshold (CTT)</b></td><td class="n"><b id="vCTT">${m.ctt != null ? fmt(m.ctt) : '—'}</b></td></tr></table>
@@ -952,7 +956,9 @@ function rPlan() {
  ${sig.length ? `<table class="t"><thead><tr><th>รายการ</th><th>Assertion</th><th>ความเสี่ยงสืบเนื่อง</th><th>ความเสี่ยงการควบคุม</th><th>ROMM</th><th>วิธีแนะนำ</th><th>วิธีที่เลือก</th></tr></thead><tbody>${rommRows}</tbody></table>` : '<p class="muted">ยังไม่มีรายการ Significant</p>'}</div>
  <div class="card" id="planSum">${planSummaryHTML()}<p class="toolbar noprint"><button class="btn" id="pPrint">พิมพ์สรุปการวางแผน</button></p></div>`;
  const reRender = () => { const y = window.scrollY; touch(); window.scrollTo(0, y); };
- el.querySelectorAll('input[name=bench]').forEach(i => i.onchange = () => { P.bench = i.value; reRender(); });
+ el.querySelectorAll('input[name=bench]').forEach(i => i.onchange = () => { const prevDef = P.bench && BENCH_PCT[P.bench] ? BENCH_PCT[P.bench].pct : null;
+  if (String(P.pct).trim() === '' || String(P.pct) === prevDef || confirm(`เปลี่ยน % เป็นค่าเริ่มต้นของ Benchmark นี้ (${BENCH_PCT[i.value].pct}%) หรือไม่\nกด Cancel เพื่อใช้ % ที่กรอกไว้ (${P.pct}%)`)) P.pct = BENCH_PCT[i.value].pct;
+  P.bench = i.value; reRender(); });
  [['#pPct', 'pct'], ['#pPm', 'pmPct'], ['#pCtt', 'cttPct']].forEach(([id, k]) => $(id).onchange = e => { P[k] = e.target.value.trim(); reRender(); });
  $('#pReason').onchange = e => { P.reason = e.target.value; reRender(); };
  $('#pSaveMat').onclick = () => { P.reason = $('#pReason').value; const err = [];
