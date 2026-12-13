@@ -99,6 +99,7 @@ table.st thead td{font-weight:700;text-align:center}table.st thead tr:last-child
  <section class="tab" id="t-ls"></section>
  <section class="tab" id="t-fs"></section>
  <section class="tab" id="t-notes"></section>
+ <section class="tab" id="t-plan"></section>
 </main>
 <div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
 <div id="print-root"></div>
@@ -533,14 +534,14 @@ function noteRows(k) { // rows for one statement line, presentation sign
  return rows;
 }
 /* ---------- rendering ---------- */
-const TABS = [['entity', 'ข้อมูลกิจการ'], ['import', 'นำเข้า TB / Mapping'], ['tb', 'TB'], ['adj', 'ADJ'], ['ls', 'Leadsheet'], ['fs', 'งบการเงิน'], ['notes', 'หมายเหตุประกอบงบ']];
+const TABS = [['entity', 'ข้อมูลกิจการ'], ['import', 'นำเข้า TB / Mapping'], ['tb', 'TB'], ['adj', 'ADJ'], ['plan', 'วางแผน'], ['ls', 'Leadsheet'], ['fs', 'งบการเงิน'], ['notes', 'หมายเหตุประกอบงบ']];
 function render() {
  C = compute(); if (S.tb.length) C.notes = noteList();
  $('#tabs').innerHTML = TABS.map(([k, t]) => `<button data-tab="${k}" class="${k === TAB ? 'on' : ''}">${t}${k === 'notes' && C.notes ? ` <span class="pill">${waitTotal()}</span>` : ''}${k === 'adj' && S.adj.some(a => a.status === 'draft') ? ' <span class="pill warn">ร่าง</span>' : ''}</button>`).join('');
  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 't-' + TAB));
  $('#entLabel').textContent = S.entity.name ? `${S.entity.name}${S.entity.yearEnd ? ' · ' + thDate(S.entity.yearEnd) : ''}` : 'ยังไม่มีข้อมูลกิจการ';
  $('#libMsg').innerHTML = libOK() ? '' : '<div class="msg w">ยังโหลดไลบรารี SheetJS ไม่ได้ จึงนำเข้าได้เฉพาะไฟล์ .csv (ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อโหลดไลบรารีอ่าน Excel)</div>';
- ({entity:rEntity, import:rImport, tb:rTB, adj:rAdj, ls:rLS, fs:rFS, notes:rNotes})[TAB]();
+ ({entity:rEntity, import:rImport, tb:rTB, adj:rAdj, ls:rLS, fs:rFS, notes:rNotes, plan:rPlan})[TAB]();
 }
 function needTB(el) { if (S.tb.length) return false; el.innerHTML = '<div class="card"><p class="muted">ยังไม่มี TB — ไปที่แท็บ "นำเข้า TB / Mapping" ก่อน</p></div>'; return true; }
 function rEntity() {
@@ -851,13 +852,14 @@ function validateProject(o) {
  if (o.noteOff != null && typeof o.noteOff !== 'object') e.push('รายการหมายเหตุที่ตัดออกไม่ถูกต้อง');
  if (o.noteCustom != null && (!Array.isArray(o.noteCustom) || o.noteCustom.some(c => !c || typeof c.id !== 'string' || typeof c.title !== 'string'))) e.push('หมายเหตุที่เพิ่มเองไม่ถูกต้อง');
  if (o.noteAdd != null && typeof o.noteAdd !== 'object') e.push('ย่อหน้าที่เพิ่มไม่ถูกต้อง');
+ if (o.plan != null && (typeof o.plan !== 'object' || (o.plan.sig && typeof o.plan.sig !== 'object') || (o.plan.romm && typeof o.plan.romm !== 'object'))) e.push('ข้อมูลการวางแผนไม่ถูกต้อง');
  if (o.review && typeof o.review !== 'object') e.push('สถานะ Leadsheet ไม่ถูกต้อง'); if (o.notes && typeof o.notes !== 'object') e.push('ข้อความหมายเหตุไม่ถูกต้อง');
  return e;
 }
 function loadProject(o) {
  const e = validateProject(o); if (e.length) { alert('เปิดงานไม่ได้ ไม่ได้แทนที่งานเดิม:\n- ' + e.join('\n- ')); return false; }
  if ((S.tb.length || DIRTY) && !confirm('แทนที่งานที่เปิดอยู่ด้วยไฟล์นี้หรือไม่')) return false;
- const b = blankState(); S = Object.assign(b, o, {entity:Object.assign(b.entity, o.entity), issues:Object.assign(b.issues, o.issues || {}), src:Object.assign(b.src, o.src || {}), review:o.review || {}, notes:o.notes || {}, mapAuto:o.mapAuto || {}, noteOff:o.noteOff || {}, noteCustom:o.noteCustom || [], noteAdd:o.noteAdd || {}});
+ const b = blankState(); S = Object.assign(b, o, {entity:Object.assign(b.entity, o.entity), issues:Object.assign(b.issues, o.issues || {}), src:Object.assign(b.src, o.src || {}), review:o.review || {}, notes:o.notes || {}, mapAuto:o.mapAuto || {}, noteOff:o.noteOff || {}, noteCustom:o.noteCustom || [], noteAdd:o.noteAdd || {}, plan:o.plan || undefined});
  delete S.savedAt; IMP = null; MIMP = null; DIRTY = false; TAB = 'fs'; render(); return true;
 }
 $('#btnSave').onclick = saveJSON;
@@ -878,8 +880,101 @@ $('#btnNew').onclick = newProject;
 $('#fileOpen').addEventListener('change', async e => { const f = e.target.files[0]; if (!f) return; try { loadProject(JSON.parse(await f.text())); } catch (er) { alert('อ่านไฟล์ไม่ได้: ' + er.message); } e.target.value = ''; });
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) { TAB = b.dataset.tab; render(); } });
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal').classList.remove('on'); });
+/* =====================================================================
+   แท็บวางแผน: Materiality · Scoping · ROMM · สรุป (ข้อมูลเก็บใน S.plan)
+   ===================================================================== */
+const LV = ['ต่ำ', 'กลาง', 'สูง'];
+const ASSERTIONS = [['exist', 'มีอยู่จริง / เกิดขึ้นจริง'], ['complete', 'ครบถ้วน'], ['accuracy', 'ถูกต้อง'], ['cutoff', 'ตัดยอด']];
+const METHODS = ['MUS 95%', 'MUS 90%', 'Random', 'Analytical'];
+const SUGGEST = {'สูง':'MUS 95%', 'กลาง':'MUS 90% หรือ Random', 'ต่ำ':'Analytical'};
+const BENCH = [['REV', 'รายได้ (รวมรายได้)'], ['PBT', 'กำไร (ขาดทุน) ก่อนภาษีเงินได้'], ['TA', 'สินทรัพย์รวม'], ['TE', 'ส่วนของผู้ถือหุ้น']];
+function planState() {
+ const d = {bench:'', pct:'', pmPct:75, cttPct:5, reason:'', saved:null, sig:{}, romm:{}};
+ if (!S.plan || typeof S.plan !== 'object') S.plan = {}; for (const k in d) if (S.plan[k] === undefined) S.plan[k] = d[k]; // เติมค่าเริ่มในวัตถุเดิม ไม่สร้างใหม่
+ return S.plan;
+}
+function matCalc() {
+ const P = planState(), T = C.T.cur || {};
+ const base = P.bench ? r2(T[P.bench]) : null, pct = P.pct === '' ? null : num(P.pct);
+ // คำนวณเป็นสตางค์ (จำนวนเต็ม) แล้วปัดครึ่งขึ้น เพื่อไม่ให้ทศนิยมของคอมพิวเตอร์ปัดผิด เช่น 308,758.095 → 308,758.10
+ const pc = (cents, p) => Math.round(Math.round(cents * p * 1e6) / 1e8);
+ const omc = base != null && base > 0 && pct != null && pct > 0 ? pc(Math.round(base * 100), pct) : null, om = omc != null ? omc / 100 : null;
+ return {base, pct, om, pm: omc != null ? pc(omc, num(P.pmPct)) / 100 : null, ctt: omc != null ? pc(omc, num(P.cttPct)) / 100 : null};
+}
+const matSnap = () => { const P = planState(); return JSON.stringify([P.bench, String(P.pct), String(P.pmPct), String(P.cttPct), P.reason.trim()]); };
+function scopeRows() {
+ const m = matCalc();
+ return LINES.filter(l => l.g !== 'POOL' && (C.parts[l.k].acc.length || C.parts[l.k].direct.length || C.parts[l.k].pool.length)).map(l => {
+  const amt = C.pres(l.k, 'cur'), prev = S.years.prev ? C.pres(l.k, 'prev') : 0, man = planState().sig[l.k] || {};
+  const auto = m.pm != null && Math.abs(amt) > m.pm, manual = !!(man.on && String(man.reason || '').trim());
+  return {k:l.k, cat:l.cat, amt, prev, auto, manual, sig:auto || manual, man};
+ });
+}
+const isRev = k => LBY[k] && LBY[k].cat === 'R';
+const lvMax = (a, b) => (!a || !b) ? '' : LV[Math.max(LV.indexOf(a), LV.indexOf(b))];
+function rommCell(k, a) {
+ const R = (planState().romm[k] = planState().romm[k] || {}), x = R[a] = R[a] || {};
+ const rev = isRev(k), irRaw = x.ir || (rev ? 'สูง' : ''), lowered = rev && irRaw !== 'สูง', ok = !lowered || String(x.irReason || '').trim();
+ const ir = ok ? irRaw : 'สูง', romm = lvMax(ir, x.cr), sug = romm ? SUGGEST[romm] : '', method = x.method || '';
+ return {x, rev, irRaw, ir, lowered, ok, romm, sug, method, methodShown: method || sug};
+}
+function rPlan() {
+ const el = $('#t-plan'); if (needTB(el)) return;
+ const P = planState(), T = C.T.cur, Tp = S.years.prev ? C.T.prev : null, m = matCalc();
+ const savedOk = P.saved && P.saved.snap === matSnap();
+ const benchRows = BENCH.map(([k, t]) => `<tr><td><label><input type="radio" name="bench" value="${k}" ${P.bench === k ? 'checked' : ''}> ${t}</label></td><td class="n">${fmt(T[k])}</td>${Tp ? `<td class="n">${fmt(Tp[k])}</td>` : ''}</tr>`).join('');
+ const inp = (id, v, w = 90) => `<input id="${id}" value="${esc(v)}" style="width:${w}px;text-align:right;font:inherit;font-size:17px">`;
+ const sc = scopeRows(), sig = sc.filter(r => r.sig);
+ const rommRows = sig.map(r => ASSERTIONS.map(([a, at], i) => { const c = rommCell(r.k, a);
+  const sel = (f, v) => `<select data-romm="${esc(r.k)}|${a}|${f}"><option value="">—</option>${LV.map(l => `<option ${v === l ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<tr>${i === 0 ? `<td rowspan="4"><b>${esc(lbl(r.k))}</b><div class="muted">${fmt(r.amt)}</div>${c.rev ? '<div class="warn" style="font-size:15px">ข้อสันนิษฐานความเสี่ยงการรับรู้รายได้: ความเสี่ยงสืบเนื่องตั้งเป็นสูงไว้ก่อน</div>' : ''}</td>` : ''}
+  <td>${at}</td><td>${sel('ir', c.irRaw)}${c.lowered ? `<div><input data-romm="${esc(r.k)}|${a}|irReason" placeholder="เหตุผลที่ลดจากสูง (บังคับ)" value="${esc(c.x.irReason || '')}" style="font:inherit;font-size:15px;width:210px"></div>${c.ok ? '' : '<div class="bad" style="font-size:15px">ยังไม่กรอกเหตุผล จึงยังใช้ระดับสูง</div>'}` : ''}</td>
+  <td>${sel('cr', c.x.cr)}</td><td><b class="${c.romm === 'สูง' ? 'bad' : c.romm === 'กลาง' ? 'warn' : ''}">${c.romm || '—'}</b></td><td class="muted">${c.sug || '—'}</td>
+  <td><select data-romm="${esc(r.k)}|${a}|method"><option value="">${c.sug ? 'ตามที่แนะนำ' : '—'}</option>${METHODS.map(x => `<option ${c.method === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td></tr>`; }).join('')).join('');
+ el.innerHTML = `<div class="card"><h2>1. Materiality</h2><p class="muted">ยอดจาก TB หลังปรับปรุง (รวม ADJ ที่บันทึกแล้ว) ปี ${esc(S.years.cur)} · ผู้ใช้เลือก Benchmark และกรอก % เอง โปรแกรมไม่เลือกให้</p>
+ <table class="t" style="max-width:720px"><tr><th>Benchmark</th><th class="n">${esc(S.years.cur)}</th>${Tp ? `<th class="n">${esc(S.years.prev)} (อ้างอิง)</th>` : ''}</tr>${benchRows}</table>
+ <div class="toolbar" style="margin-top:8px">OM = Benchmark × ${inp('pPct', P.pct)} % &nbsp; · &nbsp; PM = OM × ${inp('pPm', P.pmPct)} % &nbsp; · &nbsp; CTT = OM × ${inp('pCtt', P.cttPct)} %</div>
+ ${P.bench && m.base <= 0 ? '<div class="msg e">Benchmark ที่เลือกเป็นศูนย์หรือติดลบ คำนวณ OM ไม่ได้ ควรเลือก Benchmark อื่น</div>' : ''}
+ <table class="t" style="max-width:520px"><tr><td>Benchmark ที่เลือก</td><td class="n">${P.bench ? fmt(m.base) : '—'}</td></tr><tr><td><b>Overall Materiality (OM)</b></td><td class="n"><b id="vOM">${m.om != null ? fmt(m.om) : '—'}</b></td></tr>
+ <tr><td><b>Performance Materiality (PM)</b></td><td class="n"><b id="vPM">${m.pm != null ? fmt(m.pm) : '—'}</b></td></tr><tr><td><b>Clearly Trivial Threshold (CTT)</b></td><td class="n"><b id="vCTT">${m.ctt != null ? fmt(m.ctt) : '—'}</b></td></tr></table>
+ <label class="f" style="margin-top:8px">เหตุผลที่เลือก Benchmark และ % (บังคับกรอกก่อนบันทึก)<textarea id="pReason" rows="2">${esc(P.reason)}</textarea></label>
+ <div id="pErr"></div><p class="toolbar"><button class="btn pri" id="pSaveMat">บันทึก Materiality</button>${P.saved ? `<span class="${savedOk ? 'ok' : 'bad'}">${savedOk ? '✓ บันทึกแล้ว ' + esc(new Date(P.saved.at).toLocaleString('th-TH')) : '✗ ค่าเปลี่ยนหลังบันทึก ต้องบันทึกใหม่'}</span>` : '<span class="bad">ยังไม่ได้บันทึก</span>'}</p></div>
+ <div class="card"><h2>2. Scoping</h2><p class="muted">ติดธง Significant อัตโนมัติเมื่อยอดสัมบูรณ์ปีปัจจุบันเกิน PM · เปลี่ยนเป็น Significant เองได้เมื่อกรอกเหตุผลเชิงคุณภาพ</p>
+ ${m.pm == null ? '<div class="msg w">ยังไม่มี PM — เลือก Benchmark และกรอก % ก่อน</div>' : ''}
+ <table class="t"><thead><tr><th>รายการในงบ</th><th class="n">${esc(S.years.cur)}</th>${S.years.prev ? `<th class="n">${esc(S.years.prev)}</th>` : ''}<th class="n">เทียบ PM (เท่า)</th><th>Significant</th><th>กำหนดเองด้วยเหตุผลเชิงคุณภาพ</th></tr></thead><tbody>
+ ${sc.map(r => `<tr class="${r.sig ? '' : 'muted'}"><td>${esc(lbl(r.k))}</td><td class="n">${fmt(r.amt)}</td>${S.years.prev ? `<td class="n">${fmt(r.prev)}</td>` : ''}<td class="n">${m.pm ? (Math.abs(r.amt) / m.pm).toFixed(2) : '—'}</td>
+  <td>${r.auto ? '<span class="pill bad">Significant (เกิน PM)</span>' : r.manual ? '<span class="pill warn">Significant (กำหนดเอง)</span>' : '—'}</td>
+  <td>${r.auto ? '' : `<label><input type="checkbox" data-sigon="${esc(r.k)}" ${r.man.on ? 'checked' : ''}> กำหนดเป็น Significant</label>${r.man.on ? `<div><input data-sigr="${esc(r.k)}" placeholder="เหตุผลเชิงคุณภาพ (บังคับ)" value="${esc(r.man.reason || '')}" style="font:inherit;font-size:15px;width:100%"></div>${r.manual ? '' : '<div class="bad" style="font-size:15px">ยังไม่กรอกเหตุผล จึงยังไม่เป็น Significant</div>'}` : ''}`}</td></tr>`).join('')}</tbody></table></div>
+ <div class="card"><h2>3. ROMM</h2><p class="muted">เฉพาะรายการ Significant · ROMM = ระดับที่สูงกว่าระหว่างความเสี่ยงสืบเนื่องและความเสี่ยงการควบคุม · วิธีตรวจแนะนำ: สูง = MUS 95% · กลาง = MUS 90% หรือ Random · ต่ำ = Analytical (เปลี่ยนได้)</p>
+ ${sig.length ? `<table class="t"><thead><tr><th>รายการ</th><th>Assertion</th><th>ความเสี่ยงสืบเนื่อง</th><th>ความเสี่ยงการควบคุม</th><th>ROMM</th><th>วิธีแนะนำ</th><th>วิธีที่เลือก</th></tr></thead><tbody>${rommRows}</tbody></table>` : '<p class="muted">ยังไม่มีรายการ Significant</p>'}</div>
+ <div class="card" id="planSum">${planSummaryHTML()}<p class="toolbar noprint"><button class="btn" id="pPrint">พิมพ์สรุปการวางแผน</button></p></div>`;
+ const reRender = () => { const y = window.scrollY; touch(); window.scrollTo(0, y); };
+ el.querySelectorAll('input[name=bench]').forEach(i => i.onchange = () => { P.bench = i.value; reRender(); });
+ [['#pPct', 'pct'], ['#pPm', 'pmPct'], ['#pCtt', 'cttPct']].forEach(([id, k]) => $(id).onchange = e => { P[k] = e.target.value.trim(); reRender(); });
+ $('#pReason').onchange = e => { P.reason = e.target.value; reRender(); };
+ $('#pSaveMat').onclick = () => { P.reason = $('#pReason').value; const err = [];
+  if (!P.bench) err.push('ยังไม่เลือก Benchmark'); if (matCalc().om == null) err.push('ยังคำนวณ OM ไม่ได้ (ตรวจ % และ Benchmark)'); if (!P.reason.trim()) err.push('ยังไม่กรอกเหตุผลที่เลือก Benchmark');
+  if (num(P.pmPct) <= 0 || num(P.pmPct) > 100 || num(P.cttPct) <= 0 || num(P.cttPct) > 100) err.push('% ของ PM และ CTT ต้องอยู่ระหว่าง 0–100');
+  if (err.length) { $('#pErr').innerHTML = `<div class="msg e">บันทึกไม่ได้: ${err.join(' · ')}</div>`; return; }
+  const c = matCalc(); P.saved = {at:new Date().toISOString(), snap:matSnap(), om:c.om, pm:c.pm, ctt:c.ctt}; reRender(); };
+ el.querySelectorAll('[data-sigon]').forEach(i => i.onchange = () => { const k = i.dataset.sigon; P.sig[k] = Object.assign(P.sig[k] || {}, {on:i.checked}); reRender(); });
+ el.querySelectorAll('[data-sigr]').forEach(i => i.onchange = () => { P.sig[i.dataset.sigr].reason = i.value; reRender(); });
+ el.querySelectorAll('[data-romm]').forEach(i => i.onchange = () => { const [k, a, f] = i.dataset.romm.split('|'); const R = P.romm[k] = P.romm[k] || {}; (R[a] = R[a] || {})[f] = i.value; reRender(); });
+ $('#pPrint').onclick = () => { $('#print-root').innerHTML = frame('สรุปการวางแผนงานสอบบัญชี', forYear(), planSummaryHTML(), false); window.print(); };
+}
+function planSummaryHTML() {
+ const P = planState(), m = matCalc(), sig = scopeRows().filter(r => r.sig), savedOk = P.saved && P.saved.snap === matSnap();
+ const bName = (BENCH.find(b => b[0] === P.bench) || [, '—'])[1];
+ return `<h2>4. สรุปการวางแผน</h2>
+ <table class="st" style="max-width:640px"><tr><td>Benchmark</td><td class="n" style="width:auto">${esc(bName)} ${P.bench ? fmt(m.base) : ''}</td></tr><tr><td>OM (${esc(P.pct || '—')}%)</td><td class="n">${m.om != null ? fmt(m.om) : '—'}</td></tr>
+ <tr><td>PM (${esc(P.pmPct)}% ของ OM)</td><td class="n">${m.pm != null ? fmt(m.pm) : '—'}</td></tr><tr><td>CTT (${esc(P.cttPct)}% ของ OM)</td><td class="n">${m.ctt != null ? fmt(m.ctt) : '—'}</td></tr></table>
+ <p><b>เหตุผล:</b> ${esc(P.reason) || '<span class="bad">ยังไม่กรอก</span>'} · <span class="${savedOk ? 'ok' : 'bad'}">${savedOk ? 'บันทึก Materiality แล้ว' : 'Materiality ยังไม่ได้บันทึกหรือเปลี่ยนหลังบันทึก'}</span></p>
+ <table class="t"><thead><tr><th>รายการ Significant</th><th class="n">ยอด ${esc(S.years.cur)}</th><th>ที่มา</th>${ASSERTIONS.map(a => `<th>${a[1]}<br><span class="muted">ROMM / วิธีตรวจ</span></th>`).join('')}</tr></thead><tbody>
+ ${sig.map(r => `<tr><td>${esc(lbl(r.k))}</td><td class="n">${fmt(r.amt)}</td><td>${r.auto ? 'เกิน PM' : 'เชิงคุณภาพ: ' + esc(r.man.reason)}</td>${ASSERTIONS.map(([a]) => { const c = rommCell(r.k, a); return `<td>${c.romm || '<span class="bad">ยังไม่ประเมิน</span>'}${c.methodShown ? ' / ' + esc(c.methodShown) : ''}${c.rev && c.ok && c.lowered ? `<div class="muted" style="font-size:14px">ลดความเสี่ยงสืบเนื่อง: ${esc(c.x.irReason)}</div>` : ''}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="7" class="muted">ไม่มีรายการ Significant</td></tr>`}</tbody></table>`;
+}
+
 /* hooks for automated testing in the browser console (no network use) */
-window.AP = {get S() { return S; }, get C() { return C; }, startTBImport, commitTBImport, startMapImport, commitMapImport, newProject, resetProject, get DIRTY() { return DIRTY; }, autoLine, applyAutoMap, validAdj, loadProject, validateProject, render, noteRows, bsHTML, isHTML, setTab:t => { TAB = t; render(); }, get IMP() { return IMP; }, get MIMP() { return MIMP; }, waitTotal};
+window.AP = {get S() { return S; }, get C() { return C; }, startTBImport, commitTBImport, startMapImport, commitMapImport, newProject, resetProject, get DIRTY() { return DIRTY; }, autoLine, applyAutoMap, validAdj, loadProject, validateProject, render, noteRows, bsHTML, isHTML, setTab:t => { TAB = t; render(); }, get IMP() { return IMP; }, get MIMP() { return MIMP; }, waitTotal, matCalc, scopeRows, rommCell};
 render();
 </script>
 </body>
