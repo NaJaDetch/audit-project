@@ -100,6 +100,7 @@ table.st thead td{font-weight:700;text-align:center}table.st thead tr:last-child
  <section class="tab" id="t-fs"></section>
  <section class="tab" id="t-notes"></section>
  <section class="tab" id="t-plan"></section>
+ <section class="tab" id="t-samp"></section>
 </main>
 <div class="modal" id="modal"><div class="box" id="modalBox"></div></div>
 <div id="print-root"></div>
@@ -534,14 +535,14 @@ function noteRows(k) { // rows for one statement line, presentation sign
  return rows;
 }
 /* ---------- rendering ---------- */
-const TABS = [['entity', 'ข้อมูลกิจการ'], ['import', 'นำเข้า TB / Mapping'], ['tb', 'TB'], ['adj', 'ADJ'], ['plan', 'วางแผน'], ['ls', 'Leadsheet'], ['fs', 'งบการเงิน'], ['notes', 'หมายเหตุประกอบงบ']];
+const TABS = [['entity', 'ข้อมูลกิจการ'], ['import', 'นำเข้า TB / Mapping'], ['tb', 'TB'], ['adj', 'ADJ'], ['plan', 'วางแผน'], ['samp', 'Sampling'], ['ls', 'Leadsheet'], ['fs', 'งบการเงิน'], ['notes', 'หมายเหตุประกอบงบ']];
 function render() {
  C = compute(); if (S.tb.length) C.notes = noteList();
  $('#tabs').innerHTML = TABS.map(([k, t]) => `<button data-tab="${k}" class="${k === TAB ? 'on' : ''}">${t}${k === 'notes' && C.notes ? ` <span class="pill">${waitTotal()}</span>` : ''}${k === 'adj' && S.adj.some(a => a.status === 'draft') ? ' <span class="pill warn">ร่าง</span>' : ''}</button>`).join('');
  document.querySelectorAll('section.tab').forEach(s => s.classList.toggle('on', s.id === 't-' + TAB));
  $('#entLabel').textContent = S.entity.name ? `${S.entity.name}${S.entity.yearEnd ? ' · ' + thDate(S.entity.yearEnd) : ''}` : 'ยังไม่มีข้อมูลกิจการ';
  $('#libMsg').innerHTML = libOK() ? '' : '<div class="msg w">ยังโหลดไลบรารี SheetJS ไม่ได้ จึงนำเข้าได้เฉพาะไฟล์ .csv (ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อโหลดไลบรารีอ่าน Excel)</div>';
- ({entity:rEntity, import:rImport, tb:rTB, adj:rAdj, ls:rLS, fs:rFS, notes:rNotes, plan:rPlan})[TAB]();
+ ({entity:rEntity, import:rImport, tb:rTB, adj:rAdj, ls:rLS, fs:rFS, notes:rNotes, plan:rPlan, samp:rSamp})[TAB]();
 }
 function needTB(el) { if (S.tb.length) return false; el.innerHTML = '<div class="card"><p class="muted">ยังไม่มี TB — ไปที่แท็บ "นำเข้า TB / Mapping" ก่อน</p></div>'; return true; }
 function rEntity() {
@@ -853,6 +854,8 @@ function validateProject(o) {
  if (o.noteCustom != null && (!Array.isArray(o.noteCustom) || o.noteCustom.some(c => !c || typeof c.id !== 'string' || typeof c.title !== 'string'))) e.push('หมายเหตุที่เพิ่มเองไม่ถูกต้อง');
  if (o.noteAdd != null && typeof o.noteAdd !== 'object') e.push('ย่อหน้าที่เพิ่มไม่ถูกต้อง');
  if (o.plan != null && (typeof o.plan !== 'object' || (o.plan.sig && typeof o.plan.sig !== 'object') || (o.plan.romm && typeof o.plan.romm !== 'object'))) e.push('ข้อมูลการวางแผนไม่ถูกต้อง');
+ if (o.gl != null && (typeof o.gl !== 'object' || !Array.isArray(o.gl.rows) || o.gl.rows.some(r => !r || typeof r.id !== 'number' || typeof r.code !== 'string' || typeof r.amt !== 'number'))) e.push('ข้อมูล GL ไม่ถูกต้อง');
+ if (o.samp != null && (typeof o.samp !== 'object' || (o.samp.byLine && typeof o.samp.byLine !== 'object'))) e.push('ข้อมูล Sampling ไม่ถูกต้อง');
  if (o.review && typeof o.review !== 'object') e.push('สถานะ Leadsheet ไม่ถูกต้อง'); if (o.notes && typeof o.notes !== 'object') e.push('ข้อความหมายเหตุไม่ถูกต้อง');
  return e;
 }
@@ -973,8 +976,163 @@ function planSummaryHTML() {
  ${sig.map(r => `<tr><td>${esc(lbl(r.k))}</td><td class="n">${fmt(r.amt)}</td><td>${r.auto ? 'เกิน PM' : 'เชิงคุณภาพ: ' + esc(r.man.reason)}</td>${ASSERTIONS.map(([a]) => { const c = rommCell(r.k, a); return `<td>${c.romm || '<span class="bad">ยังไม่ประเมิน</span>'}${c.methodShown ? ' / ' + esc(c.methodShown) : ''}${c.rev && c.ok && c.lowered ? `<div class="muted" style="font-size:14px">ลดความเสี่ยงสืบเนื่อง: ${esc(c.x.irReason)}</div>` : ''}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="7" class="muted">ไม่มีรายการ Significant</td></tr>`}</tbody></table>`;
 }
 
+/* =====================================================================
+   แท็บ Sampling: นำเข้า GL · กระทบยอดกับ TB ก่อนปรับปรุง · MUS / Random / Key items · ผลตรวจ · CSV
+   ข้อมูล GL เข้าทางปุ่มนำเข้าเท่านั้น เก็บใน S.gl และผลการสุ่มใน S.samp (บันทึกใน JSON เดิม)
+   ===================================================================== */
+const GL_HEAD = {date:'วันที่', doc:'เลขที่เอกสาร', code:'รหัสบัญชี', name:'ชื่อบัญชี', desc:'รายละเอียด', amt:'Dr.(Cr.)'};
+const CF = {95:3.0, 90:2.3, 80:1.6};
+let GLMSG = '';
+function sampState() { if (!S.samp || typeof S.samp !== 'object') S.samp = {}; if (!S.samp.byLine) S.samp.byLine = {}; if (S.samp.line === undefined) S.samp.line = ''; return S.samp; }
+function lineSamp(k) { const B = sampState().byLine; if (!B[k]) B[k] = {dir:'abs', method:'', conf:'', tm:'', seed:'', n:'', keyThr:'', recon:null, sample:null, results:{}}; return B[k]; }
+function glDate(v, w) {
+ if (typeof v === 'number' && libOK()) { const d = XLSX.SSF.parse_date_code(v); if (d) return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`; }
+ if (v instanceof Date) return v.toISOString().slice(0, 10);
+ return String(w ?? v ?? '');
+}
+function importGL(buf, fname) {
+ const book = readBook(buf, fname); let found = null;
+ for (const sn of book.SheetNames) { const ws = book.Sheets[sn], d = dims(ws);
+  for (let r = 0; r < Math.min(d.r, 30) && !found; r++) { const h = rowVals(ws, r, d.c).map(x => String(x ?? '').trim());
+   const idx = Object.fromEntries(Object.entries(GL_HEAD).map(([k, t]) => [k, h.indexOf(t)]));
+   if (Object.values(idx).every(i => i >= 0)) found = {sn, ws, r, idx, d}; }
+  if (found) break; }
+ if (!found) throw new Error('ไม่พบหัวคอลัมน์ครบ: ' + Object.values(GL_HEAD).join(' | '));
+ const {ws, r, idx, d} = found, rows = []; let errs = 0;
+ for (let i = r + 1; i < d.r; i++) {
+  const code = code$(cell(ws, i, idx.code).v); if (!code) continue;
+  const a = cell(ws, i, idx.amt, true); if (a.err) errs++;
+  const dc = ws.__rows ? null : ws[colName(idx.date) + (i + 1)];
+  const desc = String(cell(ws, i, idx.desc).v ?? '');
+  rows.push({id:i + 1, date:glDate(dc ? dc.v : cell(ws, i, idx.date).v, dc && dc.w), doc:String(cell(ws, i, idx.doc).v ?? ''), code, name:String(cell(ws, i, idx.name).v ?? ''), desc, amt:r2(a.v), open:/ยอดยกมา/.test(desc)});
+ }
+ if (S.gl && S.gl.rows && S.gl.rows.length && !confirm('มี GL อยู่แล้ว ต้องการแทนที่หรือไม่ (ตัวอย่างที่สุ่มไว้จะถูกล้าง เพราะอ้างแถวของ GL เดิม)')) return;
+ S.gl = {src:fname, sheet:found.sn, rows}; sampState(); Object.values(S.samp.byLine).forEach(x => { x.sample = null; x.results = {}; x.recon = null; });
+ GLMSG = `นำเข้า ${rows.length.toLocaleString()} แถว จากชีต ${found.sn}${errs ? ` · ${errs} แถวอ่านสูตรไม่ได้ (ใช้ 0)` : ''}`; touch();
+}
+function lineCodes(k) { return S.tb.filter(a => S.map[a.code] === k).map(a => a.code); }
+function reconOf(k) {
+ const codes = new Set(lineCodes(k)), rows = (S.gl && S.gl.rows || []).filter(r => codes.has(r.code));
+ const by = {}; codes.forEach(c => by[c] = {gl:0, tb:r2(C.acc[c].cur.before)}); rows.forEach(r => by[r.code].gl = r2(by[r.code].gl + r.amt));
+ const gl = r2(rows.reduce((s, r) => s + r.amt, 0)), tb = r2([...codes].reduce((s, c) => s + C.acc[c].cur.before, 0));
+ return {rows, gl, tb, diff:r2(gl - tb), by, open:rows.filter(r => r.open)};
+}
+function population(k, L, rc) {
+ return rc.rows.filter(r => !r.open).filter(r => L.dir === 'dr' ? r.amt > 0 : L.dir === 'cr' ? r.amt < 0 : r.amt !== 0).map(r => ({...r, book:r2(Math.abs(r.amt))})).filter(r => r.book > 0);
+}
+function seedRng(seed) { // ผลเหมือนเดิมทุกครั้งสำหรับ seed เดิม
+ let h1 = 0xdeadbeef ^ 0, h2 = 0x41c6ce57 ^ 0; const s = String(seed);
+ for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+ h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); let a = h1 >>> 0;
+ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function planDefault(k) {
+ if (!S.plan || !S.plan.romm || !S.plan.romm[k]) return null; let best = null;
+ ASSERTIONS.forEach(([a]) => { const c = rommCell(k, a); if (c.romm && (!best || LV.indexOf(c.romm) > LV.indexOf(best.romm))) best = c; });
+ if (!best) return null; const m = best.methodShown || '';
+ return /MUS 95/.test(m) ? {method:'MUS', conf:'95', from:m} : /MUS 90/.test(m) ? {method:'MUS', conf:'90', from:m} : /Random/.test(m) ? {method:'RANDOM', from:m} : /Analytical/.test(m) ? {method:'KEY', from:m} : null;
+}
+function paramsOf(L) { return JSON.stringify([L.dir, L.method, L.conf, String(L.tm), String(L.seed), String(L.n), String(L.keyThr)]); }
+function drawSample(k) {
+ const L = lineSamp(k), rc = reconOf(k), pop = population(k, L, rc), total = r2(pop.reduce((s, r) => s + r.book, 0)), err = [];
+ if (!pop.length) err.push('ไม่มีรายการในประชากร');
+ let items = [], info = {};
+ if (L.method === 'MUS') {
+  const tm = num(L.tm), cf = CF[L.conf]; if (!cf) err.push('เลือกระดับความเชื่อมั่น'); if (!(tm > 0)) err.push('กรอก TM'); if (!String(L.seed).trim()) err.push('กรอก seed');
+  if (!err.length) {
+   const n = Math.ceil(r2(total * cf / tm)), interval = total / n, start = seedRng(L.seed)() * interval; let cum = 0, p = 0; const hits = new Map();
+   for (const r of pop) { const lo = cum, hi = cum + r.book; cum = hi; let h = 0; while (p < n && start + p * interval < hi - 1e-9) { if (start + p * interval >= lo - 1e-9) h++; p++; } if (h || r.book >= interval) hits.set(r.id, Math.max(h, 1)); }
+   items = pop.filter(r => hits.has(r.id)).map(r => ({id:r.id, book:r.book, hits:hits.get(r.id), key:r.book >= interval}));
+   info = {n, interval:r2(interval), start:r2(start), cf, tm, total};
+  }
+ } else if (L.method === 'RANDOM') {
+  const n = Math.floor(num(L.n)); if (!(n > 0)) err.push('กรอกจำนวน n'); if (!String(L.seed).trim()) err.push('กรอก seed'); if (n > pop.length) err.push(`n เกินจำนวนรายการในประชากร (${pop.length})`);
+  if (!err.length) { const rng = seedRng(L.seed), idx = pop.map((_, i) => i); for (let i = 0; i < n; i++) { const j = i + Math.floor(rng() * (idx.length - i)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+   items = idx.slice(0, n).sort((a, b) => a - b).map(i => ({id:pop[i].id, book:pop[i].book, hits:1, key:false})); info = {n, total}; }
+ } else if (L.method === 'KEY') {
+  const thr = num(L.keyThr); if (!(thr > 0)) err.push('กรอกยอดขั้นต่ำของ Key item');
+  if (!err.length) { items = pop.filter(r => r.book >= thr).map(r => ({id:r.id, book:r.book, hits:1, key:true})); const tested = r2(items.reduce((s, r) => s + r.book, 0)); info = {thr, total, tested, untested:r2(total - tested), n:items.length}; }
+ } else err.push('เลือกวิธีสุ่ม');
+ if (err.length) return {err};
+ if (L.sample && Object.keys(L.results || {}).length && !confirm('สุ่มใหม่จะล้างยอดที่ตรวจได้ที่กรอกไว้ ต้องการสุ่มใหม่หรือไม่')) return {err:['ยกเลิก']};
+ L.sample = {at:new Date().toISOString(), params:paramsOf(L), method:L.method, items, info}; L.results = {}; return {ok:true};
+}
+function evalResults(L) {
+ const s = L.sample; if (!s) return null; const rows = s.items.map(it => { const v = L.results[it.id]; const done = v !== undefined && v !== null && String(v).trim() !== ''; const aud = done ? num(v) : null; return {...it, done, aud, diff: done ? r2(it.book - aud) : null}; });
+ const pending = rows.filter(r => !r.done).length; if (pending) return {rows, pending};
+ const tm = num(L.tm), sumDiff = r2(rows.reduce((t, r) => t + r.diff, 0)); let proj, note;
+ if (s.method === 'MUS') { proj = r2(rows.reduce((t, r) => t + (r.key ? r.diff : r.diff / r.book * s.info.interval), 0)); note = 'Key item นับผลต่างเต็มจำนวน · รายการอื่น = (ผลต่าง ÷ ยอดตามบัญชี) × ช่วง ' + fmt(s.info.interval); }
+ else if (s.method === 'RANDOM') { const book = rows.reduce((t, r) => t + r.book, 0); proj = r2(sumDiff / book * s.info.total); note = `อัตราผลต่างของตัวอย่าง ${(sumDiff / book * 100).toFixed(2)}% × ยอดประชากร ${fmt(s.info.total)}`; }
+ else { proj = sumDiff; note = 'Key items ตรวจทั้งจำนวน ไม่ประมาณการไปส่วนที่ไม่ได้ตรวจ'; }
+ return {rows, pending:0, sumDiff, proj, note, tm, over: tm > 0 && Math.abs(proj) >= tm};
+}
+function sampCSV(k) {
+ const L = lineSamp(k), s = L.sample, glBy = new Map(S.gl.rows.map(r => [r.id, r])), ev = evalResults(L);
+ const q = v => { const t = String(v ?? ''); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+ const lines = [['ลำดับ', 'แถวใน GL', 'วันที่', 'เลขที่เอกสาร', 'รหัสบัญชี', 'ชื่อบัญชี', 'รายละเอียด', 'Dr.(Cr.)', 'ยอดตามบัญชี', 'Key item', 'จำนวนจุดสุ่ม', 'ยอดที่ตรวจได้', 'ผลต่าง'].join(',')];
+ ev.rows.forEach((r, i) => { const g = glBy.get(r.id); lines.push([i + 1, r.id, g.date, g.doc, g.code, g.name, g.desc, g.amt.toFixed(2), r.book.toFixed(2), r.key ? 'ใช่' : '', r.hits, r.done ? r.aud.toFixed(2) : '', r.done ? r.diff.toFixed(2) : ''].map(q).join(',')); });
+ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], {type:'text/csv;charset=utf-8'}));
+ a.download = `sample-${(S.entity.name || 'audit').replace(/[\\/:*?"<>|\s]+/g, '-')}-${k.replace(/[\\/:*?"<>|\s]+/g, '-').slice(0, 40)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+ return lines.join('\n');
+}
+function rSamp() {
+ const el = $('#t-samp'); if (needTB(el)) return; const SS = sampState(), has = S.gl && S.gl.rows && S.gl.rows.length;
+ let h = `<div class="card"><h2>1. นำเข้า GL (.xlsx)</h2><p class="muted">อ่านคอลัมน์ตามชื่อหัว: ${Object.values(GL_HEAD).join(' | ')} · ข้อมูลอ่านในเบราว์เซอร์ ไม่ส่งออก</p><input type="file" id="fGL" accept=".xlsx,.xls,.csv">
+ ${has ? `<p>${esc(S.gl.src)} · ${S.gl.rows.length.toLocaleString()} แถว (ยอดยกมา ${S.gl.rows.filter(r => r.open).length} แถว)${GLMSG ? ' · ' + esc(GLMSG) : ''}</p>` : ''}</div>`;
+ if (!has) { el.innerHTML = h; wireSamp(el); return; }
+ const lines = LINES.filter(l => l.g !== 'POOL' && lineCodes(l.k).length), k = lines.some(l => l.k === SS.line) ? SS.line : '';
+ h += `<div class="card"><h2>2. เลือกรายการในงบและกระทบยอด</h2><div class="grid"><label class="f">รายการในงบ<select id="sLine"><option value="">— เลือก —</option>${lines.map(l => `<option value="${esc(l.k)}" ${l.k === k ? 'selected' : ''}>${esc(lbl(l.k))}${S.samp.byLine[l.k] && S.samp.byLine[l.k].sample ? ' ✓ สุ่มแล้ว' : ''}</option>`).join('')}</select></label>`;
+ if (!k) { el.innerHTML = h + '</div></div>'; wireSamp(el); return; }
+ const L = lineSamp(k), rc = reconOf(k), okRec = Math.abs(rc.diff) < 0.005 || (L.recon && L.recon.diff === rc.diff && String(L.recon.reason || '').trim());
+ h += `<label class="f">ประชากร<select id="sDir"><option value="abs" ${L.dir === 'abs' ? 'selected' : ''}>ทุกรายการ (ใช้ยอดสัมบูรณ์)</option><option value="dr" ${L.dir === 'dr' ? 'selected' : ''}>เฉพาะเดบิต</option><option value="cr" ${L.dir === 'cr' ? 'selected' : ''}>เฉพาะเครดิต</option></select></label></div>
+ <table class="t" style="max-width:820px;margin-top:8px"><tr><th>รหัส</th><th>ชื่อบัญชี</th><th class="n">GL (รวมยอดยกมา)</th><th class="n">TB ก่อนปรับปรุง ${esc(S.years.cur)}</th><th class="n">ผลต่าง</th></tr>
+ ${Object.entries(rc.by).map(([c, v]) => `<tr><td>${esc(c)}</td><td>${esc((S.tb.find(a => a.code === c) || {}).name)}</td><td class="n">${fmt(v.gl)}</td><td class="n">${fmt(v.tb)}</td><td class="n ${Math.abs(v.gl - v.tb) >= .005 ? 'bad' : ''}">${fmt(r2(v.gl - v.tb))}</td></tr>`).join('')}
+ <tr class="tot"><td colspan="2">รวม (${rc.rows.length} แถว · ยอดยกมา ${rc.open.length} แถว ใช้กระทบยอดแต่ไม่นำไปสุ่ม)</td><td class="n">${fmt(rc.gl)}</td><td class="n">${fmt(rc.tb)}</td><td class="n ${Math.abs(rc.diff) >= .005 ? 'bad' : 'ok'}">${fmtZ(rc.diff)}</td></tr></table>
+ ${Math.abs(rc.diff) < .005 ? '<div class="msg i">✓ GL เท่ายอดในงบทดลองก่อนปรับปรุง</div>' : okRec ? `<div class="msg w">ผลต่าง ${fmt(rc.diff)} ผู้ใช้ยืนยันแล้ว: ${esc(L.recon.reason)} <button class="btn" id="sRecUndo">ยกเลิกการยืนยัน</button></div>`
+  : `<div class="msg e">GL ไม่เท่ายอดในงบทดลองก่อนปรับปรุง ผลต่าง ${fmt(rc.diff)} — หยุดจนกว่าจะยืนยันพร้อมเหตุผล</div><label class="f">เหตุผลที่ยอมรับผลต่าง<input id="sRecReason" value=""></label><p><button class="btn pri" id="sRecOk">ยืนยันผลต่างและดำเนินการต่อ</button></p>`}</div>`;
+ if (!okRec) { el.innerHTML = h; wireSamp(el, k); return; }
+ const pop = population(k, L, rc), total = r2(pop.reduce((s, r) => s + r.book, 0)), def = planDefault(k), m = typeof matCalc === 'function' ? matCalc() : {};
+ if (!L.method && def) { L.method = def.method; if (def.conf) L.conf = def.conf; } if (L.method === 'MUS' && !L.conf) L.conf = '95'; if (L.tm === '' && m.pm != null) L.tm = String(m.pm);
+ const inp = (id, v, w = 130, ph = '') => `<input id="${id}" value="${esc(v)}" placeholder="${esc(ph)}" style="width:${w}px;font:inherit;font-size:17px">`;
+ h += `<div class="card"><h2>3. วิธีสุ่ม</h2><p class="muted">ประชากร ${pop.length.toLocaleString()} รายการ ยอดรวม ${fmt(total)} (ไม่รวมยอดยกมา) · ค่าเริ่มจากแท็บวางแผน: ${def ? esc(def.from) : 'ไม่มี (ยังไม่ประเมิน ROMM ของรายการนี้)'} · PM ${m.pm != null ? fmt(m.pm) : '—'}</p>
+ <div class="toolbar">${[['MUS', 'MUS'], ['RANDOM', 'Random'], ['KEY', 'Key items']].map(([v, t]) => `<label><input type="radio" name="sMeth" value="${v}" ${L.method === v ? 'checked' : ''}> ${t}</label>`).join(' ')}</div>
+ ${L.method === 'MUS' ? `<div class="toolbar">ความเชื่อมั่น <select id="sConf">${[95, 90, 80].map(c => `<option value="${c}" ${String(L.conf) === String(c) ? 'selected' : ''}>${c}% (CF ${CF[c].toFixed(1)})</option>`).join('')}</select> · TM ${inp('sTm', L.tm)} · seed ${inp('sSeed', L.seed, 130, 'เช่น 2568')}</div>
+  ${num(L.tm) > 0 && CF[L.conf] ? `<p class="muted">n = ${fmt(total)} × ${CF[L.conf].toFixed(1)} ÷ ${fmt(num(L.tm))} = ${Math.ceil(r2(total * CF[L.conf] / num(L.tm)))} (ปัดขึ้น) · ช่วง = ${fmt(total / Math.ceil(r2(total * CF[L.conf] / num(L.tm))))} · รายการที่ยอด ≥ ช่วง เป็น Key item อัตโนมัติ</p>` : ''}` : ''}
+ ${L.method === 'RANDOM' ? `<div class="toolbar">จำนวน n ${inp('sN', L.n, 90)} · seed ${inp('sSeed', L.seed, 130, 'เช่น 2568')}</div>` : ''}
+ ${L.method === 'KEY' ? `<div class="toolbar">Key item = ยอด ≥ ${inp('sThr', L.keyThr, 150)}</div>${num(L.keyThr) > 0 ? (() => { const t = r2(pop.filter(r => r.book >= num(L.keyThr)).reduce((s, r) => s + r.book, 0)), u = r2(total - t); return `<p>ตรวจ ${fmt(t)} · ส่วนที่ไม่ได้ตรวจ ${fmt(u)}${m.pm != null && u >= m.pm ? ` <span class="bad">⚠ ส่วนที่ไม่ได้ตรวจ ≥ PM (${fmt(m.pm)}) ต้องทำ Analytical หรือสุ่มเพิ่ม</span>` : ''}</p>`; })() : ''}` : ''}
+ <div id="sErr"></div><p class="toolbar"><button class="btn pri" id="sDraw">สุ่มตัวอย่าง</button>${L.sample && L.sample.params !== paramsOf(L) ? '<span class="bad">พารามิเตอร์เปลี่ยนหลังสุ่ม ตารางด้านล่างยังเป็นชุดเดิม ต้องกดสุ่มใหม่</span>' : ''}</p></div>`;
+ if (L.sample) {
+  const s = L.sample, ev = evalResults(L), glBy = new Map(S.gl.rows.map(r => [r.id, r])), uniq = s.items.length;
+  h += `<div class="card"><h2>4. ตัวอย่างและผลตรวจ</h2><p>${s.method === 'MUS' ? `MUS ${esc(L.conf)}% · TM ${fmt(s.info.tm)} · n ${s.info.n} · ช่วง ${fmt(s.info.interval)} · จุดเริ่ม ${fmt(s.info.start)}` : s.method === 'RANDOM' ? `Random · n ${s.info.n}` : `Key items ≥ ${fmt(s.info.thr)} · ${s.info.n} รายการ`} · seed ${esc(JSON.parse(s.params)[4] || '-')} · สุ่มเมื่อ ${esc(new Date(s.at).toLocaleString('th-TH'))}</p>
+  ${s.method === 'MUS' && uniq < s.info.n ? `<div class="msg w">ได้ ${uniq} รายการ น้อยกว่า n = ${s.info.n} เพราะรายการใหญ่ถูกจุดสุ่มหลายจุด (${(m2 => m2.slice(0, 8).map(i => `แถว ${i.id}: ${i.hits} จุด`).join(', ') + (m2.length > 8 ? ` และอีก ${m2.length - 8} รายการ` : ''))(s.items.filter(i => i.hits > 1))} · รวมจุดสุ่ม ${s.items.reduce((t, i) => t + i.hits, 0)} จุด = n)</div>` : ''}
+  ${s.method === 'KEY' && m.pm != null && s.info.untested >= m.pm ? `<div class="msg e">ส่วนที่ไม่ได้ตรวจ ${fmt(s.info.untested)} ≥ PM ${fmt(m.pm)} ต้องทำ Analytical หรือสุ่มเพิ่ม</div>` : ''}
+  <div class="toolbar"><button class="btn" id="sCSV">ส่งออก CSV</button><span class="muted">ช่องยอดที่ตรวจได้ว่าง = ยังไม่ตรวจ · ผลต่าง = ยอดตามบัญชี − ยอดที่ตรวจได้</span></div>
+  <div style="max-height:520px;overflow:auto"><table class="t"><thead><tr><th>#</th><th>วันที่</th><th>เลขที่เอกสาร</th><th>รหัส</th><th>รายละเอียด</th><th class="n">Dr.(Cr.)</th><th class="n">ยอดตามบัญชี</th><th>Key</th><th class="n">จุด</th><th>ยอดที่ตรวจได้</th><th class="n">ผลต่าง</th></tr></thead><tbody>
+  ${ev.rows.map((r, i) => { const g = glBy.get(r.id); return `<tr><td>${i + 1}</td><td>${esc(g.date)}</td><td>${esc(g.doc)}</td><td>${esc(g.code)}</td><td>${esc(g.desc)}</td><td class="n">${fmt(g.amt)}</td><td class="n">${fmt(r.book)}</td><td>${r.key ? '<span class="pill bad">Key</span>' : ''}</td><td class="n">${r.hits}</td>
+   <td><input data-aud="${r.id}" value="${esc(L.results[r.id] ?? '')}" style="width:130px;text-align:right;font:inherit;font-size:16px"></td><td class="n ${r.done && Math.abs(r.diff) >= .005 ? 'bad' : ''}">${r.done ? fmt(r.diff) : ''}</td></tr>`; }).join('')}</tbody></table></div>
+  ${ev.pending ? `<div class="msg w">ยังไม่ตรวจ ${ev.pending} จาก ${ev.rows.length} รายการ — โปรแกรมยังไม่สรุปผลจนกว่าจะตรวจครบ</div>`
+   : `<table class="t" style="max-width:640px;margin-top:8px"><tr><td>ผลต่างที่พบในตัวอย่าง</td><td class="n">${fmt(ev.sumDiff)}</td></tr><tr><td><b>ประมาณการผลต่างทั้งประชากร</b></td><td class="n"><b>${fmt(ev.proj)}</b></td></tr><tr><td>TM</td><td class="n">${fmt(ev.tm)}</td></tr>
+     <tr><td colspan="2" class="${ev.over ? 'bad' : 'ok'}">${ev.over ? '✗ ประมาณการผลต่างถึงหรือเกิน TM' : '✓ ประมาณการผลต่างต่ำกว่า TM'}</td></tr><tr><td colspan="2" class="muted">${esc(ev.note)}</td></tr></table>`}</div>`;
+ }
+ el.innerHTML = h; wireSamp(el, k);
+}
+function wireSamp(el, k) {
+ const f = $('#fGL'); if (f) f.addEventListener('change', async () => { const x = f.files[0]; if (!x) return; try { importGL(await x.arrayBuffer(), x.name); } catch (e) { alert('อ่านไฟล์ GL ไม่ได้: ' + e.message); } f.value = ''; });
+ const keep = fn => () => { const y = window.scrollY; fn(); touch(); window.scrollTo(0, y); };
+ const sl = $('#sLine'); if (sl) sl.onchange = keep(() => { sampState().line = sl.value; });
+ if (!k) return; const L = lineSamp(k);
+ const on = (id, fn) => { const e = $(id); if (e) e.onchange = keep(() => fn(e.value.trim())); };
+ on('#sDir', v => L.dir = v); on('#sConf', v => L.conf = v); on('#sTm', v => L.tm = v); on('#sSeed', v => L.seed = v); on('#sN', v => L.n = v); on('#sThr', v => L.keyThr = v);
+ el.querySelectorAll('input[name=sMeth]').forEach(r => r.onchange = keep(() => { L.method = r.value; if (r.value === 'MUS' && !L.conf) L.conf = '95'; }));
+ const ok = $('#sRecOk'); if (ok) ok.onclick = () => { const why = $('#sRecReason').value.trim(); if (!why) { alert('กรอกเหตุผลก่อนยืนยัน'); return; } L.recon = {diff:reconOf(k).diff, reason:why, at:new Date().toISOString()}; keep(() => {})(); };
+ const un = $('#sRecUndo'); if (un) un.onclick = keep(() => { L.recon = null; });
+ const dr = $('#sDraw'); if (dr) dr.onclick = () => { const r = drawSample(k); if (r.err) { $('#sErr').innerHTML = `<div class="msg e">${r.err.map(esc).join(' · ')}</div>`; return; } keep(() => {})(); };
+ el.querySelectorAll('[data-aud]').forEach(i => i.onchange = keep(() => { const v = i.value.trim(); if (v === '') delete L.results[i.dataset.aud]; else L.results[i.dataset.aud] = v; }));
+ const cv = $('#sCSV'); if (cv) cv.onclick = () => sampCSV(k);
+}
+
 /* hooks for automated testing in the browser console (no network use) */
-window.AP = {get S() { return S; }, get C() { return C; }, startTBImport, commitTBImport, startMapImport, commitMapImport, newProject, resetProject, get DIRTY() { return DIRTY; }, autoLine, applyAutoMap, validAdj, loadProject, validateProject, render, noteRows, bsHTML, isHTML, setTab:t => { TAB = t; render(); }, get IMP() { return IMP; }, get MIMP() { return MIMP; }, waitTotal, matCalc, scopeRows, rommCell};
+window.AP = {get S() { return S; }, get C() { return C; }, startTBImport, commitTBImport, startMapImport, commitMapImport, newProject, resetProject, get DIRTY() { return DIRTY; }, autoLine, applyAutoMap, validAdj, loadProject, validateProject, render, noteRows, bsHTML, isHTML, setTab:t => { TAB = t; render(); }, get IMP() { return IMP; }, get MIMP() { return MIMP; }, waitTotal, matCalc, scopeRows, rommCell, importGL, reconOf, drawSample, evalResults, sampCSV, lineSamp, population, seedRng};
 render();
 </script>
 </body>
